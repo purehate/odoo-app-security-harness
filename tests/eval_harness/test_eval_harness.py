@@ -37,6 +37,10 @@ COMMON_ALLOWED_RULES = {
     "odoo-acl-missing-sensitive",
     "odoo-manifest-missing-license",
     "odoo-manifest-missing-acl-data",
+    # Advisory rules: both fire on idiomatic Odoo code and ask the reader to verify
+    # intent, so a module that is correct still produces them.
+    "odoo-ui-object-button-no-groups",
+    "odoo-orm-context-active-test-disabled",
 }
 
 # ---------------------------------------------------------------------------

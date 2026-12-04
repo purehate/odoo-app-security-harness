@@ -188,7 +188,7 @@ class UIExposureScanner:
                     self._add(
                         "odoo-ui-object-button-no-groups",
                         "Object button has no groups restriction",
-                        "medium",
+                        "low",
                         _line_for_button(self.content, name),
                         "View exposes an object-method button without groups; verify the method enforces access rights and record rules itself",
                         "button",

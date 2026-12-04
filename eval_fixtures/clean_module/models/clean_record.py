@@ -31,6 +31,17 @@ class CleanRecord(models.Model):
     def action_archive(self):
         self.write({"active": False})
 
+    def action_mark_seen(self):
+        """Benign action reachable by any user with access to the record."""
+        self.write({"name": self.name})
+
+    def _archived_records(self):
+        """Archived rows are included deliberately when reconciling history."""
+        return (
+            self.with_context(active_test=False)
+            .search([("company_id", "in", self.env.companies.ids)])
+        )
+
     def _company_records_named(self, name):
         """Elevated search, explicitly bounded to the caller's companies."""
         return (

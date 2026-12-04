@@ -23,6 +23,7 @@
                         string="Archive"
                         groups="clean_module.group_clean_user"
                     />
+                    <button name="action_mark_seen" type="object" string="Mark seen" />
                 </header>
                 <sheet>
                     <group>
