@@ -182,11 +182,8 @@ def test_capability_minimum_severity(module_name: str, spec: dict) -> None:
 
 
 @pytest.mark.eval
-@pytest.mark.skip(reason="Clean-module fixtures not yet created")
 def test_regression_no_false_positives_on_known_good_code() -> None:
     """A module with safe patterns should not produce unexpected findings."""
-    # TODO: Create a fixture module with zero security bugs and scan it.
-    # For now this test is skipped until clean fixtures are available.
     module_dir = FIXTURES_DIR / "clean_module"
     findings = _run_scan(module_dir)
     _assert_grader(grader_no_false_positives_on_clean_module(findings, allowed_rules=COMMON_ALLOWED_RULES))

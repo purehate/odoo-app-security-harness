@@ -174,12 +174,18 @@ class QWebScanner:
         self._scan_element(root, 1)
         return self._dedupe_findings(self.findings)
 
-    def _scan_element(self, element: ElementTree.Element, depth: int) -> None:
-        """Recursively scan an XML element."""
+    def _scan_element(self, element: ElementTree.Element, depth: int, in_view_arch: bool = False) -> None:
+        """Recursively scan an XML element.
+
+        ``in_view_arch`` marks subtrees inside ``<field name="arch">``, which hold an
+        ``ir.ui.view`` definition rather than a QWeb template. ``<form>`` there is the
+        view container, not a forged POST target, so it must not be reported.
+        """
         tag = element.tag.split("}")[-1] if "}" in element.tag else element.tag
+        is_arch_field = tag == "field" and element.get("name") == "arch"
 
         # Check for dangerous tags
-        if tag.lower() in self.DANGEROUS_TAGS:
+        if tag.lower() in self.DANGEROUS_TAGS and not (in_view_arch and tag.lower() == "form"):
             self._add_finding(
                 rule_id="odoo-qweb-dangerous-tag",
                 title=f"Dangerous HTML tag: {tag}",
@@ -188,7 +194,7 @@ class QWebScanner:
                 message=f"QWeb template contains <{tag}> tag; verify content is trusted",
             )
 
-        if tag.lower() == "form":
+        if tag.lower() == "form" and not in_view_arch:
             self._check_post_form_csrf(element, tag)
 
         if tag.lower() == "a":
@@ -291,7 +297,7 @@ class QWebScanner:
 
         # Recurse into children
         for child in element:
-            self._scan_element(child, depth + 1)
+            self._scan_element(child, depth + 1, in_view_arch or is_arch_field)
 
     def _check_t_att(self, element: ElementTree.Element, tag: str, attr: str, value: str) -> None:
         """Check t-att-* attributes for security issues."""
