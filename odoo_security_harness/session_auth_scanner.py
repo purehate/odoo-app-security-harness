@@ -323,6 +323,10 @@ class SessionAuthScanner(ast.NodeVisitor):
         route = self._current_route()
         uid_arg = node.args[1]
         if _expr_mentions_superuser(uid_arg, self._effective_constants(), self.superuser_names):
+            if "migrations" in self.path.parts:
+                # Migration steps run once during module upgrade, outside any request,
+                # and constructing a superuser Environment there is the documented pattern.
+                return
             self._add(
                 "odoo-session-environment-superuser",
                 "Manual Environment uses superuser",

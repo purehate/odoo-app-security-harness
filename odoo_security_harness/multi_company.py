@@ -315,7 +315,16 @@ class MultiCompanyChecker(ast.NodeVisitor):
         return False
 
     def _domain_has_company(self, node: ast.expr) -> bool:
-        """Recursively check if domain contains company_id filter."""
+        """Recursively check if domain contains company_id filter.
+
+        Domains are frequently module-level constants, or concatenations of them,
+        so resolve names before inspecting the elements.
+        """
+        resolved = _resolve_constant(node, self._effective_constants())
+        if resolved is not None and resolved is not node and self._domain_has_company(resolved):
+            return True
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return self._domain_has_company(node.left) or self._domain_has_company(node.right)
         if isinstance(node, (ast.List, ast.Tuple)):
             for item in node.elts:
                 if isinstance(item, ast.Tuple) and len(item.elts) >= 2:
@@ -609,8 +618,12 @@ def check_multi_company_isolation(repo_path: Path) -> list[MultiCompanyFinding]:
 
 
 def _should_skip_python_file(path: Path) -> bool:
-    """Skip test/cache files without excluding normal Odoo modules like test_module."""
-    return _base_should_skip(path)
+    """Skip test, cache, migration, and scratch files without excluding normal Odoo modules.
+
+    Migration scripts run once during a module upgrade, outside any user request, so an
+    elevated search there is not reachable cross-company access.
+    """
+    return "migrations" in path.parts or _base_should_skip(path)
 
 
 def _call_has_superuser_arg(
@@ -708,11 +721,13 @@ def _resolve_constant_seen(node: ast.AST | None, constants: dict[str, ast.AST], 
 
 
 def _is_static_literal(node: ast.AST) -> bool:
-    return (
-        isinstance(node, ast.Constant)
-        and isinstance(node.value, (str, bool, int, float, type(None)))
-        or isinstance(node, ast.Name)
-    )
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (str, bool, int, float, type(None)))
+    if isinstance(node, ast.Name):
+        return True
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return all(_is_static_literal(element) for element in node.elts)
+    return False
 
 
 def _extract_model_name(node: ast.ClassDef, constants: dict[str, ast.AST]) -> str:
