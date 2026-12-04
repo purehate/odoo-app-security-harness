@@ -1,5 +1,12 @@
 from odoo import api, fields, models
 
+# Domain kept at module scope, as modules commonly do: the company filter is
+# inside the constant, not at the call site.
+_CURRENT_RECORD_DOMAIN = [
+    ("active", "=", True),
+    ("company_id", "in", "allowed_company_ids"),
+]
+
 
 class CleanRecord(models.Model):
     """Company-scoped record with no privileged operations."""
@@ -23,3 +30,28 @@ class CleanRecord(models.Model):
 
     def action_archive(self):
         self.write({"active": False})
+
+    def _company_records_named(self, name):
+        """Elevated search, explicitly bounded to the caller's companies."""
+        return (
+            self.env["clean.record"]
+            .sudo()
+            .search(
+                [
+                    ("name", "=", name),
+                    ("company_id", "in", self.env.companies.ids),
+                ]
+            )
+        )
+
+    def _current_records(self):
+        """Elevated search bounded by a module-level domain constant."""
+        return self.env["clean.record"].sudo().search(_CURRENT_RECORD_DOMAIN)
+
+    def _bulk_expire(self, cutoff):
+        """Raw SQL write that stays inside the caller's company."""
+        self.env.cr.execute(
+            "UPDATE clean_record SET active = false "
+            "WHERE company_id = %s AND write_date < %s",
+            (self.env.company.id, cutoff),
+        )
