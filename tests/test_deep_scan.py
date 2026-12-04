@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import ast
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from odoo_security_harness.scripts import odoo_deep_scan
 
@@ -626,6 +630,43 @@ def test_relativize_finding_paths_leaves_outside_paths_untouched(tmp_path: Path)
     odoo_deep_scan.relativize_finding_paths(repo, [finding])
 
     assert finding["file"] == outside.as_posix()
+
+
+_HELPERS_NEED_GIT = pytest.mark.skipif(shutil.which("git") is None, reason="git is required for worktree output checks")
+
+
+def _init_git_repo(path: Path) -> None:
+    """Create a minimal git work tree at *path*."""
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "-C", str(path), "init", "-q"], check=True, capture_output=True, text=True)
+
+
+@_HELPERS_NEED_GIT
+def test_deep_scan_refuses_output_inside_tracked_worktree(tmp_path: Path, monkeypatch, capsys) -> None:
+    """The CLI must not write findings, SARIF, or PoCs into a committable path."""
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    (repo / "models.py").write_text("from odoo import models\n", encoding="utf-8")
+    out = repo / "odoo-security-47131139008"
+
+    monkeypatch.setattr(sys, "argv", ["odoo-deep-scan", str(repo), "--out", str(out)])
+
+    assert odoo_deep_scan.main() == 1
+    assert "Refusing to write scan artifacts into a tracked path" in capsys.readouterr().err
+    assert not out.exists()
+
+
+@_HELPERS_NEED_GIT
+def test_output_dir_would_be_committed_follows_gitignore(tmp_path: Path) -> None:
+    """An ignored output path is allowed; a tracked one is not; outside a worktree is allowed."""
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+
+    assert odoo_deep_scan.output_dir_would_be_committed(repo / "odoo-security-1") is True
+
+    (repo / ".gitignore").write_text(".audit-deep/\n", encoding="utf-8")
+    assert odoo_deep_scan.output_dir_would_be_committed(repo / ".audit-deep") is False
+    assert odoo_deep_scan.output_dir_would_be_committed(tmp_path / "outside") is False
 
 
 def test_deep_scan_baseline_delta_returns_ci_failure_for_new_findings(tmp_path: Path, monkeypatch) -> None:

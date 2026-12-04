@@ -5922,6 +5922,56 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def _worktree_root(path: Path) -> Path | None:
+    """Return the git work tree containing *path*, or None when outside one."""
+    probe = path.resolve()
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(probe), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+    return Path(result.stdout.strip())
+
+
+def output_dir_would_be_committed(out: Path) -> bool:
+    """Report whether scan artifacts written to *out* would land in a git work tree.
+
+    Artifacts include findings, SARIF, and generated exploit PoCs. Writing them
+    into a tracked path leaves a working tree one ``git add -A`` away from
+    committing offensive-security material, so the scanner refuses to do it.
+    """
+    root = _worktree_root(out)
+    if root is None:
+        return False
+    try:
+        relative = out.resolve().relative_to(root)
+    except ValueError:
+        return False
+    result = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(root),
+            "check-ignore",
+            "-q",
+            "--no-index",
+            "--",
+            # The trailing separator makes directory-only patterns such as
+            # ``scans/`` match a path that has not been created yet.
+            f"{relative}/",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 1
+
+
 def main() -> int:
     args = parse_args()
     repo = Path(args.repo).expanduser().resolve()
@@ -5932,6 +5982,14 @@ def main() -> int:
         return 1
     if args.fail_on_new != "none" and not args.baseline:
         print("--fail-on-new requires --baseline", file=sys.stderr)
+        return 1
+    if output_dir_would_be_committed(out):
+        print(f"Refusing to write scan artifacts into a tracked path: {out}", file=sys.stderr)
+        print(
+            "Findings, SARIF, and exploit PoCs must not be committable. "
+            "Write to a gitignored directory such as .audit-deep, or outside the repository.",
+            file=sys.stderr,
+        )
         return 1
 
     out.mkdir(parents=True, exist_ok=True)
