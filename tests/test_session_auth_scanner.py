@@ -1836,3 +1836,26 @@ def test_login(kwargs):
     )
 
     assert scan_session_auth(tmp_path) == []
+
+
+def test_superuser_environment_in_migrations_is_skipped(tmp_path: Path) -> None:
+    """Migration steps build a superuser Environment by design and must not be reported."""
+    source = """
+from odoo import api, SUPERUSER_ID
+
+
+def migrate(cr, version):
+    env = api.Environment(cr, SUPERUSER_ID, {})
+    env['res.users'].search([])
+"""
+    migration = tmp_path / "module" / "migrations" / "19.0.1.0.1" / "post-migrate.py"
+    migration.parent.mkdir(parents=True)
+    migration.write_text(source, encoding="utf-8")
+
+    runtime = tmp_path / "module" / "models" / "runtime.py"
+    runtime.parent.mkdir(parents=True)
+    runtime.write_text(source, encoding="utf-8")
+
+    findings = [f for f in scan_session_auth(tmp_path) if f.rule_id == "odoo-session-environment-superuser"]
+
+    assert [Path(f.file).name for f in findings] == ["runtime.py"]

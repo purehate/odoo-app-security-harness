@@ -618,8 +618,12 @@ def check_multi_company_isolation(repo_path: Path) -> list[MultiCompanyFinding]:
 
 
 def _should_skip_python_file(path: Path) -> bool:
-    """Skip test/cache files without excluding normal Odoo modules like test_module."""
-    return _base_should_skip(path)
+    """Skip test, cache, migration, and scratch files without excluding normal Odoo modules.
+
+    Migration scripts run once during a module upgrade, outside any user request, so an
+    elevated search there is not reachable cross-company access.
+    """
+    return "migrations" in path.parts or _base_should_skip(path)
 
 
 def _call_has_superuser_arg(

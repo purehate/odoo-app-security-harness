@@ -701,3 +701,28 @@ def test_repository_scan_includes_security_xml(tmp_path: Path) -> None:
     findings = check_multi_company_isolation(tmp_path)
 
     assert any(f.rule_id == "odoo-mc-rule-missing-company" for f in findings)
+
+
+def test_elevated_search_in_migrations_is_skipped(tmp_path: Path) -> None:
+    """Migration steps run outside request context and must not raise cross-company findings."""
+    module = tmp_path / "addons" / "test_module"
+    migration = module / "migrations" / "19.0.1.0.1" / "pre-migrate.py"
+    migration.parent.mkdir(parents=True)
+    source = (
+        "from odoo import api\n"
+        "\n"
+        "\n"
+        "def entry_point(cr, version):\n"
+        "    env = api.Environment(cr, 1, {})\n"
+        "    env['clean.record'].sudo().search([('active', '=', True)])\n"
+    )
+    migration.write_text(source, encoding="utf-8")
+
+    runtime = module / "models" / "runtime.py"
+    runtime.parent.mkdir(parents=True)
+    runtime.write_text(source, encoding="utf-8")
+
+    findings = check_multi_company_isolation(module)
+    elevated = [f for f in findings if f.rule_id == "odoo-mc-sudo-search-no-company"]
+
+    assert [Path(f.file).name for f in elevated] == ["runtime.py"]
